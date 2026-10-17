@@ -1,0 +1,1 @@
+if(process.versions.electron!=null&&typeof y.app.showTaskManager!=`function`)throw Error(`Codex requires the Owl app shell; stock Electron is no longer supported.`);

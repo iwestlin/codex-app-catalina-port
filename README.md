@@ -19,11 +19,11 @@ main-process shim that fakes the Owl-only APIs the app expects.
 ## Authorship / 声明
 
 这段移植工作（分析、实验、shim、脚本与本说明）全部由 AI 自动完成：
-opencode CLI 驱动一个大语言模型完成的端到端调试与产出，并非人工逐步编写。
+opencode CLI 驱动大语言模型完成的端到端调试与产出，并非人工逐步编写。
 请在使用/复现前自行 review 其正确性与风险。
 
 This port (analysis, experiments, shim, scripts and this document) was produced
-end-to-end by an AI assistant — the opencode CLI driving a large language model —
+end-to-end by an AI assistant — the opencode CLI driving LLMs —
 not hand-written by a human. Review it for correctness and risk before relying on it.
 
 ---
@@ -74,7 +74,9 @@ OFFICIAL_APP=/Volumes/ChatGPT/ChatGPT.app ./scripts/assemble.sh
 # 2. if artifacts/ is empty, build them once:
 ./scripts/build-natives.sh
 
-# 3. run
+# 3. run — double-click the app in Finder, or:
+open ~/Applications/codex-32-shell.app
+# command-line equivalent:
 ~/Applications/codex-32-shell.app/run.sh
 ```
 
@@ -120,7 +122,22 @@ Two source tweaks are needed because of clang 12:
 * Electron 32's downloaded `~/Library/Caches/node-gyp/32.3.3/include/node/common.gypi`:
   `gnu++20` → `gnu++2a`.
 
-### 5. Run
+### 5. Make it launchable by icon (double-click)
+A stock Electron `.app` can only get `NODE_OPTIONS` from the environment, and macOS
+doesn't let you set env vars for a normal Finder launch — **except** via a wrapper
+that is itself the bundle executable. `assemble.sh` installs one:
+
+* real binary stays named `Contents/MacOS/Electron`;
+* a separate `Contents/MacOS/CodexLauncher` script sets `NODE_OPTIONS` and execs it;
+* `Info.plist` `CFBundleExecutable` is set to `CodexLauncher`.
+
+> **Critical gotcha:** the real binary *must* keep the name `Electron`. Electron
+> only honours `NODE_OPTIONS` when the executable is the stock `Electron` name;
+> a renamed binary is treated as a "packaged app" and Electron prints
+> *"Most NODE_OPTIONs are not supported in packaged apps"* and drops the shim.
+
+Then double-click works. Equivalent command line:
+
 ```bash
 NODE_OPTIONS="--require=/path/to/owl-shim.js" \
   /path/to/codex-32-shell.app/Contents/MacOS/Electron \
@@ -156,6 +173,10 @@ for `electron` and patches the module. The fixes that mattered:
 
 4. **`--disable-gpu`** — stock Electron 32's ANGLE fails on Catalina
    (`EGL ... eglQueryDeviceAttribEXT: Bad attribute`). Software rendering is fine.
+
+5. **Injection for icon launches** — `NODE_OPTIONS` is ignored by Electron when the
+   executable isn't named `Electron` (it deduces "packaged app"). Hence the
+   `CodexLauncher` wrapper + `CFBundleExecutable` trick in step 5.
 
 ### Extending the shim
 If a new Owl-only method shows up as `X is not a function`:

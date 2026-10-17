@@ -67,15 +67,38 @@ if [ -f "$PORT_DIR/artifacts/pty.node" ]; then
   chmod +x "$UNPACK/node-pty/build/Release/spawn-helper"
 fi
 
-echo "== 6. write run.sh =="
+echo "== 6. Finder-clickable launcher =="
+# IMPORTANT: the real Electron binary must keep its name "Electron".
+# Electron only honours NODE_OPTIONS when the executable is the stock "Electron"
+# name; a renamed binary is treated as a "packaged app" and NODE_OPTIONS is dropped
+# ("Most NODE_OPTIONs are not supported in packaged apps").
+# So we add a SEPARATE wrapper script and point CFBundleExecutable at it.
+cat > "$OUT/Contents/MacOS/CodexLauncher" <<'EOF'
+#!/bin/zsh
+HERE="$(cd "$(dirname "$0")" && pwd)"
+APPDIR="$(cd "$HERE/.." && pwd)"
+export NODE_OPTIONS="--require=$APPDIR/Resources/owl-shim.js"
+exec "$HERE/Electron" "$APPDIR/Resources/app.asar" --disable-gpu "$@"
+EOF
+chmod +x "$OUT/Contents/MacOS/CodexLauncher"
+
+PLIST="$OUT/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c 'Set :CFBundleExecutable CodexLauncher' "$PLIST" 2>/dev/null \
+  || /usr/libexec/PlistBuddy -c 'Add :CFBundleExecutable string CodexLauncher' "$PLIST"
+/usr/libexec/PlistBuddy -c 'Set :CFBundleName Codex' "$PLIST" 2>/dev/null || true
+/usr/libexec/PlistBuddy -c 'Set :CFBundleDisplayName Codex' "$PLIST" 2>/dev/null \
+  || /usr/libexec/PlistBuddy -c 'Add :CFBundleDisplayName string Codex' "$PLIST"
+# refresh LaunchServices so double-click picks up the new entry point
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister \
+  -f "$OUT" 2>/dev/null || true
+
 cat > "$OUT/run.sh" <<'EOF'
 #!/bin/zsh
 APP="$(cd "$(dirname "$0")" && pwd)"
-export NODE_OPTIONS="--require=$APP/Contents/Resources/owl-shim.js"
-exec "$APP/Contents/MacOS/Electron" "$APP/Contents/Resources/app.asar" --disable-gpu "$@"
+exec "$APP/Contents/MacOS/CodexLauncher" "$@"
 EOF
 chmod +x "$OUT/run.sh"
 
 echo
 echo "done -> $OUT"
-echo "launch: $OUT/run.sh"
+echo "launch: double-click $OUT  (or run $OUT/run.sh)"

@@ -47,9 +47,10 @@ Electron 32 is the maximum: Electron 33+ requires macOS 11.
 ```
 codex-catalina-port/
 ├── README.md                     this file
-├── owl-shim.js                   main-process shim (Owl-only API stubs + logging)
+├── owl-shim.js                   main-process shim (Owl stubs, Electron 32 fixes, logging)
 ├── run.sh                        launcher helper
 ├── scripts/
+│   ├── CodexLauncher             Finder launcher and macOS proxy setup
 │   ├── assemble.sh               build codex-32-shell.app from official app + Electron 32
 │   ├── patch-asar.js             same-length byte patch of app.asar (optional)
 │   └── build-natives.sh          rebuild better-sqlite3 + node-pty for Electron 32
@@ -136,7 +137,8 @@ that is itself the bundle executable. `assemble.sh` installs one:
 > a renamed binary is treated as a "packaged app" and Electron prints
 > *"Most NODE_OPTIONs are not supported in packaged apps"* and drops the shim.
 
-Then double-click works. Equivalent command line:
+Double-click the app or run its `run.sh` to use the same launcher. For a direct
+launch without the wrapper's proxy setup, use
 
 ```bash
 NODE_OPTIONS="--require=/path/to/owl-shim.js" \
@@ -144,6 +146,24 @@ NODE_OPTIONS="--require=/path/to/owl-shim.js" \
   /path/to/codex-32-shell.app/Contents/Resources/app.asar --disable-gpu
 ```
 `--disable-gpu` avoids broken ANGLE/EGL on Catalina.
+
+---
+
+## macOS proxy settings
+
+`scripts/assemble.sh` copies `scripts/CodexLauncher` into `Contents/MacOS/`.
+On each launch it reads `scutil --proxy`. Quit and reopen the app after changing
+the system proxy. No host or port is hardcoded.
+
+* With automatic proxy configuration (PAC) off, the launcher clears inherited
+  HTTP, HTTPS and ALL proxy variables, then exports enabled manual HTTP and
+  HTTPS proxies in both cases for the app server. It sets `NO_PROXY` and
+  `no_proxy` from loopback addresses and the system exceptions list.
+* When both proxies share an endpoint, the launcher also passes that endpoint
+  and the bypass list to Chromium. Otherwise Chromium uses its system defaults.
+* With PAC enabled, the launcher leaves inherited proxy variables alone.
+  It does not translate PAC or SOCKS settings for the app server. Launching
+  Codex CLI separately is unaffected.
 
 ---
 
@@ -178,6 +198,20 @@ for `electron` and patches the module. The fixes that mattered:
    executable isn't named `Electron` (it deduces "packaged app"). Hence the
    `CodexLauncher` wrapper + `CFBundleExecutable` trick in step 5.
 
+6. **Workspace settings and chat** — Electron 32 fetch can return a
+   `ReadableStream` whose prototype differs from the one used by the RPC
+   serializer. The fallback checks the stream tag and `getReader` so the
+   workspace settings response can be serialized.
+
+7. **Detached window cleanup** — keep the original `webContents` reference
+   when registering listeners. Cleanup can then remove them after the window
+   closes without reading a destroyed window's `webContents` property.
+
+The last two fixes run in `Module.prototype._compile` in memory. They target
+`startup-requirements-BlaoVssN.js` and `main-CLu1A25j.js` in the tested build.
+They do not require the optional bootstrap byte patch. For a new upstream
+build, recheck both filenames and the matching code in `owl-shim.js`.
+
 ### Extending the shim
 If a new Owl-only method shows up as `X is not a function`:
 * on `app` / `BrowserWindow` / `screen` → add it in `patchElectron`;
@@ -202,6 +236,10 @@ None of these stop the UI or the local app-server connection.
 
 ## Troubleshooting
 
+* **Couldn’t load workspace settings** or **Object has been destroyed** in
+  `disposeListeners` → after launching, check `/private/tmp/owl-shim.log` for
+  `patched RPC stream types` and `patched detached window cleanup`. If either
+  is missing, verify the installed shim and the upstream build before retrying.
 * **White/blank window** → make sure `NODE_OPTIONS` points at `owl-shim.js` and that
   the shim logs `forced app.isPackaged=true`. Check the window isn't loading
   `localhost:5175`.

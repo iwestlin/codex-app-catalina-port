@@ -73,13 +73,7 @@ echo "== 6. Finder-clickable launcher =="
 # name; a renamed binary is treated as a "packaged app" and NODE_OPTIONS is dropped
 # ("Most NODE_OPTIONs are not supported in packaged apps").
 # So we add a SEPARATE wrapper script and point CFBundleExecutable at it.
-cat > "$OUT/Contents/MacOS/CodexLauncher" <<'EOF'
-#!/bin/zsh
-HERE="$(cd "$(dirname "$0")" && pwd)"
-APPDIR="$(cd "$HERE/.." && pwd)"
-export NODE_OPTIONS="--require=$APPDIR/Resources/owl-shim.js"
-exec "$HERE/Electron" "$APPDIR/Resources/app.asar" --disable-gpu "$@"
-EOF
+cp "$PORT_DIR/scripts/CodexLauncher" "$OUT/Contents/MacOS/CodexLauncher"
 chmod +x "$OUT/Contents/MacOS/CodexLauncher"
 
 PLIST="$OUT/Contents/Info.plist"

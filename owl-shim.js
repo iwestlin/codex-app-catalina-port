@@ -69,6 +69,29 @@
     return exp;
   }
   var Module = require("module");
+  // Electron 32 throws when reading win.webContents from a closed window.
+  // Retain the original event emitter for detached-window listener cleanup.
+  var compile = Module.prototype._compile;
+  Module.prototype._compile = function (source, filename) {
+    if (filename === __dirname + '/app.asar/.vite/build/startup-requirements-BlaoVssN.js') {
+      // Electron's fetch and Node streams can use different native prototypes.
+      var streamCase = 'case ReadableStream.prototype:return`readable`;';
+      if (source.includes(streamCase)) {
+        var fallback = 'return e instanceof b?`rpc-target`:e instanceof Error?`error`:`unsupported`';
+        source = source.replace(fallback, 'if(typeof e.getReader==="function"&&Object.prototype.toString.call(e)==="[object ReadableStream]")return`readable`;'+fallback);
+        log('patched RPC stream types');
+      }
+    }
+    if (filename === __dirname + '/app.asar/.vite/build/main-CLu1A25j.js') {
+      var registration = 'e.window=t,t.once(`closed`,n),t.webContents.once(`render-process-gone`,n),t.webContents.once(`unresponsive`,n),';
+      var cleanup = 'e.disposeListeners=()=>{clearTimeout(r),t.removeListener(`closed`,n),t.webContents.removeListener(`render-process-gone`,n),t.webContents.removeListener(`unresponsive`,n)}';
+      if (source.includes(registration + cleanup)) {
+        source = source.replace(registration + cleanup, 'const detachedContents=t.webContents;' + (registration + cleanup).replaceAll('t.webContents', 'detachedContents'));
+        log('patched detached window cleanup');
+      }
+    }
+    return compile.call(this, source, filename);
+  };
   var origLoad = Module._load;
   Module._load = function (request, parent, isMain) {
     var exp;

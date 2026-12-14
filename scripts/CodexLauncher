@@ -1,0 +1,32 @@
+#!/bin/zsh
+HERE="$(cd "$(dirname "$0")" && pwd)"
+APPDIR="$(cd "$HERE/.." && pwd)"
+export NODE_OPTIONS="--require=$APPDIR/Resources/owl-shim.js"
+# Chromium follows macOS by default. Mirror manual proxies for the app server.
+typeset -A settings
+typeset -a bypass proxy_args
+bypass=(localhost 127.0.0.1 ::1)
+while read -r key sep value; do
+  case "$key" in
+    HTTPEnable|HTTPProxy|HTTPPort|HTTPSEnable|HTTPSProxy|HTTPSPort|ProxyAutoConfigEnable)
+      settings[$key]="$value" ;;
+    <->) bypass+=("${value#\*}") ;;
+  esac
+done < <(/usr/sbin/scutil --proxy)
+if [[ ${settings[ProxyAutoConfigEnable]} != 1 ]]; then
+  unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy
+  if [[ ${settings[HTTPEnable]} == 1 && -n ${settings[HTTPProxy]} && ${settings[HTTPPort]} == <-> ]]; then
+    export HTTP_PROXY="http://${settings[HTTPProxy]}:${settings[HTTPPort]}"
+    export http_proxy="$HTTP_PROXY"
+  fi
+  if [[ ${settings[HTTPSEnable]} == 1 && -n ${settings[HTTPSProxy]} && ${settings[HTTPSPort]} == <-> ]]; then
+    export HTTPS_PROXY="http://${settings[HTTPSProxy]}:${settings[HTTPSPort]}"
+    export https_proxy="$HTTPS_PROXY"
+  fi
+  export NO_PROXY="${(j:,:)bypass}"
+  export no_proxy="$NO_PROXY"
+  if [[ -n $HTTPS_PROXY && $HTTPS_PROXY == $HTTP_PROXY ]]; then
+    proxy_args=("--proxy-server=$HTTPS_PROXY" "--proxy-bypass-list=${(j:;:)bypass}")
+  fi
+fi
+exec "$HERE/Electron" "$APPDIR/Resources/app.asar" --disable-gpu "${proxy_args[@]}" "$@"
